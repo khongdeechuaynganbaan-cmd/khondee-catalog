@@ -49,7 +49,10 @@
   </div>
 
   <script>
-    const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQKUEPPeMJklPHlCBKyZEQw8HlXQUdQzOs_yqp5YcL-e3TDieaRlHQiWSnaHhb5JRa4zqXGDM75kVSV/pub?gid=536400724&single=true&output=csv";
+    const CSV_URLS = [
+      "https://docs.google.com/spreadsheets/d/e/2PACX-1vQKUEPPeMJklPHlCBKyZEQw8HlXQUdQzOs_yqp5YcL-e3TDieaRlHQiWSnaHhb5JRa4zqXGDM75kVSV/pub?gid=536400724&single=true&output=csv",
+      "https://docs.google.com/spreadsheets/d/1VJXLfiR2rSL_cNUhnXv4IMxMxCTZJ3-DMitvAcT5AsA/gviz/tq?tqx=out:csv&gid=536400724"
+    ];
 
     let products = [];
     let selectedCategory = "ทั้งหมด";
@@ -143,16 +146,23 @@
     }
 
     async function init() {
-      try {
-        const res = await fetch(CSV_URL, { cache: "no-store" });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const csv = await res.text();
-        products = parseCSV(csv).filter(p => p.product_id || p.Short_name);
-        renderCategories();
-        renderGrid();
-      } catch (err) {
-        document.getElementById("statusText").textContent = "โหลดข้อมูลสดไม่สำเร็จ (" + err.message + ") — ตรวจสอบการเผยแพร่ CSV หรือ CORS ใน Google Sites";
+      let lastErr = null;
+      for (const url of CSV_URLS) {
+        try {
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const csv = await res.text();
+          const parsed = parseCSV(csv).filter(p => p.product_id || p.Short_name);
+          if (!parsed.length) throw new Error("Empty CSV");
+          products = parsed;
+          renderCategories();
+          renderGrid();
+          return;
+        } catch (err) {
+          lastErr = err;
+        }
       }
+      document.getElementById("statusText").textContent = "โหลดข้อมูลไม่สำเร็จ (" + (lastErr ? lastErr.message : "unknown") + ")";
     }
 
     document.getElementById("searchInput").addEventListener("input", renderGrid);
