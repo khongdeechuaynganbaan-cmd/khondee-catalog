@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>แคตตาล็อกสินค้า ของดีช่วยงานบ้าน</title>
+  <style>
+    :root { --primary: #0f9d76; --accent: #f05a28; --bg: #f6f8f7; --card: #ffffff; --text: #1f2937; --muted: #6b7280; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 16px; }
+    .header { background: var(--primary); color: #fff; border-radius: 14px; padding: 18px 20px; margin-bottom: 14px; }
+    .header h1 { margin: 0 0 4px; font-size: 20px; }
+    .header p { margin: 0; opacity: .92; font-size: 13px; }
+    .controls { background: var(--card); border-radius: 14px; padding: 14px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+    .search { width: 100%; padding: 11px 14px; border: 1px solid #d1d5db; border-radius: 10px; font-size: 15px; margin-bottom: 10px; }
+    .cats { display: flex; flex-wrap: wrap; gap: 8px; }
+    .cat-btn { border: 1px solid #d1d5db; background: #fff; color: var(--text); padding: 7px 12px; border-radius: 999px; font-size: 13px; cursor: pointer; }
+    .cat-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .status { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+    .card { background: var(--card); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+    .thumb-wrap { position: relative; aspect-ratio: 1 / 1; background: #eef6f3; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .badge { position: absolute; top: 8px; left: 8px; background: rgba(17,24,39,.78); color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 999px; }
+    .fallback { font-weight: 700; color: var(--primary); font-size: 15px; padding: 12px; text-align: center; }
+    .body { padding: 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .cat { font-size: 11px; color: var(--primary); font-weight: 600; }
+    .name { font-size: 14px; font-weight: 600; line-height: 1.35; }
+    .price { margin-top: auto; font-size: 16px; font-weight: 700; color: var(--text); }
+    .btn { display: block; text-align: center; text-decoration: none; background: var(--accent); color: #fff; font-weight: 600; font-size: 13px; padding: 9px 10px; border-radius: 9px; }
+    @media (max-width: 480px) { .grid { grid-template-columns: repeat(2, 1fr); gap: 10px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <h1>ของดีช่วยงานบ้าน</h1>
+      <p>รวมของใช้ในบ้านที่ใช้ดี บอกต่อจากช่อง YouTube</p>
+    </div>
+
+    <div class="controls">
+      <input id="searchInput" class="search" type="search" placeholder="ค้นหาด้วยรหัสสินค้า (เช่น PRD-0001) หรือชื่อสินค้า..." />
+      <div id="categoryList" class="cats"></div>
+    </div>
+
+    <div id="statusText" class="status">กำลังโหลดข้อมูลจาก Google Sheets...</div>
+    <div id="catalogGrid" class="grid"></div>
+  </div>
+
+  <script>
+    const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQKUEPPeMJklPHlCBKyZEQw8HlXQUdQzOs_yqp5YcL-e3TDieaRlHQiWSnaHhb5JRa4zqXGDM75kVSV/pub?gid=536400724&single=true&output=csv";
+
+    let products = [];
+    let selectedCategory = "ทั้งหมด";
+
+    function parseCSV(text) {
+      const rows = [];
+      let row = [], val = "", inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i], next = text[i + 1];
+        if (ch === '"' && inQuotes && next === '"') { val += '"'; i++; }
+        else if (ch === '"') { inQuotes = !inQuotes; }
+        else if (ch === ',' && !inQuotes) { row.push(val); val = ""; }
+        else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+          if (ch === '\r' && next === '\n') i++;
+          row.push(val);
+          if (row.some(c => c.trim() !== "")) rows.push(row);
+          row = []; val = "";
+        } else { val += ch; }
+      }
+      if (val.length || row.length) { row.push(val); rows.push(row); }
+      if (!rows.length) return [];
+
+      const headerIdx = rows.findIndex(r => r.some(c => c.trim().toLowerCase() === "product_id"));
+      const headers = (headerIdx >= 0 ? rows[headerIdx] : rows[0]).map(h => h.trim().toLowerCase());
+      return rows.slice((headerIdx >= 0 ? headerIdx : 0) + 1).map(r => {
+        const obj = {};
+        headers.forEach((h, idx) => { obj[h] = (r[idx] || "").trim(); });
+        return {
+          product_id: obj.product_id || "",
+          Short_name: obj.short_name || "",
+          category: obj.category || "",
+          price_thb: obj.price_thb || "",
+          image_url: obj.image_url || "",
+          affiliate_url: obj.affiliate_url || ""
+        };
+      });
+    }
+
+    function formatPrice(raw) {
+      const num = Number(String(raw || "").replace(/[^\d.]/g, ""));
+      return Number.isFinite(num) && num > 0 ? "฿" + num.toLocaleString("th-TH") : (raw || "");
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, c => ({ "&": "&", "<": "<", ">": ">", '"': """, "'": "'" }[c]));
+    }
+
+    function renderCategories() {
+      const cats = ["ทั้งหมด", ...new Set(products.map(p => p.category).filter(Boolean))];
+      const el = document.getElementById("categoryList");
+      el.innerHTML = "";
+      cats.forEach(cat => {
+        const btn = document.createElement("button");
+        btn.className = "cat-btn" + (cat === selectedCategory ? " active" : "");
+        btn.textContent = cat;
+        btn.onclick = () => { selectedCategory = cat; renderCategories(); renderGrid(); };
+        el.appendChild(btn);
+      });
+    }
+
+    function renderGrid() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const filtered = products.filter(p => {
+        const matchCat = selectedCategory === "ทั้งหมด" || p.category === selectedCategory;
+        const matchQ = !q || p.product_id.toLowerCase().includes(q) || p.Short_name.toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      document.getElementById("statusText").textContent = `แสดง ${filtered.length} จาก ${products.length} รายการ`;
+      const grid = document.getElementById("catalogGrid");
+      grid.innerHTML = filtered.map(p => {
+        const safeUrl = /^https?:\/\//i.test(p.affiliate_url) ? escapeHtml(p.affiliate_url) : "#";
+        const imgHtml = /^https?:\/\//i.test(p.image_url)
+          ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.Short_name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" /><div class="fallback" style="display:none">${escapeHtml(p.product_id)}</div>`
+          : `<div class="fallback">${escapeHtml(p.product_id)}</div>`;
+        return `
+          <article class="card">
+            <div class="thumb-wrap">
+              <span class="badge">${escapeHtml(p.product_id)}</span>
+              ${imgHtml}
+            </div>
+            <div class="body">
+              <div class="cat">${escapeHtml(p.category)}</div>
+              <div class="name">${escapeHtml(p.Short_name)}</div>
+              <div class="price">${escapeHtml(formatPrice(p.price_thb))}</div>
+              <a class="btn" href="${safeUrl}" target="_blank" rel="noopener noreferrer">สั่งซื้อ / ดูราคา ↗</a>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    async function init() {
+      try {
+        const res = await fetch(CSV_URL, { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const csv = await res.text();
+        products = parseCSV(csv).filter(p => p.product_id || p.Short_name);
+        renderCategories();
+        renderGrid();
+      } catch (err) {
+        document.getElementById("statusText").textContent = "โหลดข้อมูลสดไม่สำเร็จ (" + err.message + ") — ตรวจสอบการเผยแพร่ CSV หรือ CORS ใน Google Sites";
+      }
+    }
+
+    document.getElementById("searchInput").addEventListener("input", renderGrid);
+    init();
+  </script>
+</body>
+</html>
